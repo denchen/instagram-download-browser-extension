@@ -117,6 +117,35 @@ export class StoriesPageHandler implements PageHandler {
       return true;
     };
 
+    /**
+     * Last resort when no payload held this story: read the rendition the page
+     * is already showing. Reached by both URL forms -- /stories/{username}/ has
+     * no media id to look up, so without this a click there did nothing at all.
+     */
+    const fromDom = async () => {
+      const sectionNode = getParentSectionNode(target);
+      const url = sectionNode ? await storyGetUrl(target, sectionNode) : undefined;
+      if (!url || !sectionNode) {
+        console.warn(
+          `No media found for ${window.location.pathname}: no cached payload held this story and ` +
+            `the page exposes no image or video URL for it.`,
+        );
+        return;
+      }
+      const postTime = sectionNode.querySelector("time")?.getAttribute("datetime");
+      if (target.className.includes("download-btn")) {
+        await downloadResource({
+          url: url,
+          username: posterName,
+          datetime: postTime,
+          id: getMediaName(url),
+          type: MediaType.Story,
+        });
+      } else {
+        await openInNewTab(url);
+      }
+    };
+
     // chrome.storage types every value as `any`; these are what the
     // background writes under each key.
     const { stories_reels_media, stories_user_ids, reels_media } = (await chrome.storage.local.get([
@@ -152,10 +181,7 @@ export class StoriesPageHandler implements PageHandler {
             const data: unknown = JSON.parse(innerHTML);
             if (innerHTML.includes("xdt_api__v1__feed__reels_media")) {
               const reel = findStories(data)?.reels_media[0];
-              if (reel) {
-                handleMedia(reel, mediaIndex);
-                return;
-              }
+              if (reel && handleMedia(reel, mediaIndex)) return;
             }
           } catch {}
         }
@@ -181,13 +207,12 @@ export class StoriesPageHandler implements PageHandler {
             const props = path(data, "rootView", "props");
             const id = (prop(props, "media_owner_id") ?? prop(props, "id")) as string | undefined;
             const item = id === undefined ? undefined : stories_reels_media_data.get(id);
-            if (item) {
-              handleMedia(item, mediaIndex);
-              return;
-            }
+            if (item && handleMedia(item, mediaIndex)) return;
           }
         } catch {}
       }
+
+      await fromDom();
     } else {
       const mediaId = pathnameArr.at(-1)!;
 
@@ -206,39 +231,18 @@ export class StoriesPageHandler implements PageHandler {
           const data: unknown = JSON.parse(innerHTML);
           if (innerHTML.includes("xdt_api__v1__feed__reels_media")) {
             const reel = findStories(data)?.reels_media[0];
-            if (reel) {
-              handleMedia(
-                reel,
-                reel.items.findIndex((i) => i.pk === mediaId),
-              );
-              return;
-            }
+            // findIndex can miss: these scripts hold whichever reel the page
+            // was loaded on, not the one the viewer has since advanced to.
+            const index = reel?.items.findIndex((i) => i.pk === mediaId) ?? -1;
+            if (reel && index >= 0 && handleMedia(reel, index)) return;
           }
         } catch {}
       }
 
       const item = (reels_media ?? []).find((i) => i.media_ids?.includes(mediaId));
-      if (item) {
-        handleMedia(item, item.media_ids.indexOf(mediaId));
-        return;
-      }
-      const sectionNode = getParentSectionNode(target);
-      if (!sectionNode) return;
-      const url = await storyGetUrl(target, sectionNode);
-      if (url) {
-        const postTime = sectionNode.querySelector("time")?.getAttribute("datetime");
-        if (target.className.includes("download-btn")) {
-          await downloadResource({
-            url: url,
-            username: posterName,
-            datetime: postTime,
-            id: getMediaName(url),
-            type: MediaType.Story,
-          });
-        } else {
-          await openInNewTab(url);
-        }
-      }
+      if (item && handleMedia(item, item.media_ids.indexOf(mediaId))) return;
+
+      await fromDom();
     }
   }
 

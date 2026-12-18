@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { limitMapSize, saveGraphqlQuery, savePosts } from "./fn";
+import { limitMapSize, saveGraphqlQuery, savePosts, saveStories } from "./fn";
 import { fullUrl, owner, photo } from "../test/fixtures";
 
 describe("limitMapSize", () => {
@@ -86,6 +86,35 @@ describe("saveGraphqlQuery", () => {
   it("writes nothing for a response with no media it recognises", async () => {
     await saveGraphqlQuery({ data: { unrelated: true } });
     expect(store).toStrictEqual({});
+  });
+
+  describe("saveStories", () => {
+    it("reads the plain reels_media array", async () => {
+      await saveStories({
+        data: { xdt_api__v1__feed__reels_media: { reels_media: [{ id: "1" }] } },
+      });
+      expect(store.stories_reels_media).toStrictEqual([["1", { id: "1" }]]);
+    });
+
+    it("reads the edges/node connection the stories viewer fetches", async () => {
+      await saveStories({
+        data: {
+          xdt_api__v1__feed__reels_media__connection: {
+            edges: [{ node: { id: "1", items: [{ pk: "p1" }] } }],
+          },
+        },
+      });
+      expect(store.stories_reels_media).toStrictEqual([["1", { id: "1", items: [{ pk: "p1" }] }]]);
+    });
+
+    it("skips a connection node with no id to key it by", async () => {
+      await saveStories({
+        data: {
+          xdt_api__v1__feed__reels_media__connection: { edges: [{ node: { items: [] } }, {}] },
+        },
+      });
+      expect(store).toStrictEqual({ stories_reels_media: [] });
+    });
   });
 });
 
