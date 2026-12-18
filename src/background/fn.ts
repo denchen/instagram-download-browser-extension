@@ -3,7 +3,7 @@ import type { Stories } from "../types/stories";
 import type { Highlight } from "../types/highlights";
 import type { Reels } from "../types/reels";
 import type { ProfileReel } from "../types/profileReel";
-import { isArray, path } from "../content/utils/json";
+import { isArray, path, prop } from "../content/utils/json";
 import {
   POST_INDEX_KEY,
   POST_KEY_PREFIX,
@@ -91,13 +91,36 @@ async function saveProfileReel(jsonData: unknown) {
   );
 }
 
-// save stories data from json
+/**
+ * Caches story reels, which arrive in either of two shapes.
+ *
+ * `xdt_api__v1__feed__reels_media.reels_media` is a plain array, and is what a
+ * story page's own bootstrap data carries. `xdt_api__v1__feed__reels_media__connection`
+ * is an edges/node connection, and is what the stories viewer's SPA navigation
+ * fetches as the reader advances through the tray (measured 2026-12-18, on
+ * /api/graphql). Both carry MediaReel; only the wrapper differs.
+ *
+ * Reading only the first shape left every story reached by advancing through
+ * the viewer uncached, so each download fell through to the DOM and a reload
+ * -- which re-embeds the plain shape -- was the only way to make one work.
+ */
 export async function saveStories(jsonData: unknown) {
-  if (!isArray(path(jsonData, "data", "xdt_api__v1__feed__reels_media", "reels_media"))) {
+  const plain = path(jsonData, "data", "xdt_api__v1__feed__reels_media", "reels_media");
+  if (isArray(plain)) {
+    await saveStoriesToLocal(
+      (jsonData as Stories.Root).data.xdt_api__v1__feed__reels_media.reels_media,
+    );
     return;
   }
-  const data = (jsonData as Stories.Root).data.xdt_api__v1__feed__reels_media.reels_media;
-  await saveStoriesToLocal(data);
+
+  const edges = path(jsonData, "data", "xdt_api__v1__feed__reels_media__connection", "edges");
+  if (isArray(edges)) {
+    await saveStoriesToLocal(
+      edges
+        .map((edge) => prop(edge, "node"))
+        .filter((node): node is MediaReel => typeof prop(node, "id") === "string"),
+    );
+  }
 }
 
 /**
