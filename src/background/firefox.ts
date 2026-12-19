@@ -6,7 +6,7 @@ import {
   MESSAGE_OPEN_URL,
 } from "../constants";
 import type { ReelsMedia } from "../types/global";
-import { limitMapSize, saveGraphqlQuery, saveStories } from "./fn";
+import { limitMapSize, saveGraphqlQuery } from "./fn";
 import { asArray, findKey, isArray, path, prop } from "../content/utils/json";
 
 browser.runtime.onInstalled.addListener(() => {
@@ -51,9 +51,8 @@ async function listenInstagram(
   jsonData: unknown,
 ) {
   switch (details.url) {
+    // Both endpoints run every saver, for the reason in chrome.ts.
     case "https://www.instagram.com/api/graphql":
-      await saveStories(jsonData);
-      break;
     case "https://www.instagram.com/graphql/query":
       await saveGraphqlQuery(jsonData);
       break;

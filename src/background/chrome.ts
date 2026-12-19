@@ -1,5 +1,5 @@
 import type { ReelsMedia } from "../types/global";
-import { saveGraphqlQuery, saveStories } from "./fn";
+import { saveGraphqlQuery } from "./fn";
 import { asArray, findKey, isArray, path } from "../content/utils/json";
 import {
   CONFIG_LIST,
@@ -153,9 +153,12 @@ chrome.runtime.onMessageExternal.addListener((rawMessage, sender, sendResponse) 
             break;
           // Awaited so a failed save lands in the catch below instead of
           // escaping it as an unhandled rejection.
+          //
+          // Both endpoints run every saver: Instagram moves payloads between
+          // the two without notice, and a saver that does not recognise a
+          // response returns early, so the dispatch cannot be wrong about
+          // which kinds of media an endpoint carries.
           case "https://www.instagram.com/api/graphql":
-            await saveStories(jsonData);
-            break;
           case "https://www.instagram.com/graphql/query":
             await saveGraphqlQuery(jsonData);
             break;
